@@ -428,3 +428,39 @@ ggplot(seasonal_temp_QHI_interpolated, aes(x = WINTER_YEAR, y = mean_temperature
 
 
 #### ANALYSIS ----
+
+## PRELIMINARY EXPLORATION: Visualizing snowmelt patterns in relation to Spring/Summer temperatures
+
+# Joining snowmelt data with Spring/Summer temperature averages. I expect that the shape of this curve is most influenced by the temperatures in this period because Spring/Summer encompasses April to July.
+snow_timeseries_temp_springsummer <- snow_timeseries_filtered %>%
+  left_join(spring_summer_temp_QHI_interpolated, by = c("year" = "WINTER_YEAR"))
+
+# Visualize using a RdBu palette with Red for warmer temperatures and blue for colder
+ggplot(snow_timeseries_temp_springsummer, aes(x = doy, y = snow_cover_percent, colour = mean_temperature)) +
+  geom_point() +
+  #geom_smooth(se=FALSE, size = 0.5, aes(group = year)) +
+  geom_line(aes(group = year)) +
+  labs(
+    x = "DOY",
+    y = "Snow-covered area (%)",
+    colour = "Mean Spring-Summer Temperatures (°C)"
+  ) +
+  theme_classic() +
+  theme(legend.position = "top") +
+  scale_y_continuous(limits = c(0, 100)) +  
+  scale_x_continuous(limits = c(100, 220)) + 
+  scale_colour_continuous(palette = "RdBu", trans = "reverse")
+
+
+## ANALYSIS 1: How do snowmelt traits relate to yearly and seasonal temperatures?
+
+# Calculate: predicted first meltout date, predicted 50% meltout date, predicted 90% meltout date, and predicted last snow cover date.
+
+
+
+
+## ANALYSIS 2: How does greenup, peak NDVI, and senescence date relate to meltout date for a pixel?
+
+
+
+## ANALYSIS 3: How is average meltout date spatially patterned across the landscape?

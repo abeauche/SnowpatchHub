@@ -458,7 +458,7 @@ ggplot(snow_timeseries_temp_year, aes(x = doy, y = snow_cover_percent, colour = 
   theme(legend.position = "top") +
   scale_y_continuous(limits = c(0, 100)) +  
   scale_x_continuous(limits = c(100, 220)) + 
-  scale_colour_continuous(palette = "RdBu")
+  scale_colour_continuous(palette = "RdBu", trans = "reverse")
 
 
 
