@@ -277,7 +277,7 @@ names(res) <- years
 res <- res[!vapply(res, is.null, logical(1))] # Remove any year where process_year() returned NULL
 
 # Save raster output for each successful year
-for (yr in names(res)) writeRaster(res[[yr]], sprintf("/Users/alexandrebeauchemin/SnowpatchHub/outputs/meltout_QHI_%s.tif", yr), overwrite = TRUE)
+# for (yr in names(res)) writeRaster(res[[yr]], sprintf("/Users/alexandrebeauchemin/SnowpatchHub/outputs/meltout_QHI_%s.tif", yr), overwrite = TRUE)
 
 
 ## Summarize outputs across all successful years
