@@ -55,6 +55,7 @@ vignettes/*.pdf
 ~$*.ppt*
 # TIF files
 *.tif
+*.tiff
 # Shapefiles
 *.shp
 *.shx
