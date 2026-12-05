@@ -1,5 +1,5 @@
 # SnowpatchHub
-Repo containing script for FRST_V538 final project analysis in November 2026, developed in collaboration with Samantha Solis de Ovando.
+Repo containing scripts and data for FRST_V538 final project analysis in November 2026, developed in collaboration with Samantha Solis de Ovando.
 
 <img width="715" height="402" alt="image" src="https://github.com/abeauche/SnowpatchHub/blob/main/outputs/meltout_analysis_QHI_simple_AB_ppt.png" />
 
