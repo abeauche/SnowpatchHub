@@ -42,7 +42,7 @@ token <- GetOAuthToken(
 )
 
 # Define AOIs (Areas of Interest) using .geojson file exported from QGIS
-aoi <- st_read("outputs/AOI_coordinates_AB.geojson")
+aoi <- st_read("data/AOI_files/AOI_coordinates_AB.geojson")
 
 # Filter for one AOI at a time (repeat for each individual AOI, editing file paths)
 aoi <- aoi %>% filter(id==1)

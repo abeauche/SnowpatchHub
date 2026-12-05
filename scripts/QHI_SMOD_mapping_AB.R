@@ -41,7 +41,7 @@ token <- GetOAuthToken(
 )
 
 # Define AOI (Areas of Interest) using .geojson file exported from QGIS
-aoi <- st_read("outputs/QHI_no_lakes_AB.geojson") # Whole island polygon
+aoi <- st_read("data/AOI_files/QHI_no_lakes_AB.geojson") # Whole island polygon
 
 # Check CRS to make sure it is WGS 84 / UTM zone 7N (EPSG:32607)
 st_crs(aoi)
