@@ -738,86 +738,295 @@ ggplot() +
 
 # MODEL relationship
 
+# Per-year logistic melt curve:  cover(doy) = U / (1 + exp(k * (doy - m)))
+# U = peak observed cover that year, m = midpoint (50% of U), k = melt steepness.
+# Event dates come from solving the fitted curve, then are clamped to the bracket
+# between the two scenes that straddle the threshold, so a curve can never
+# contradict what was actually observed.
+# Uses snow_timeseries_filtered (date, snow_cover_percent, valid_pixel_count, year, doy)
+
+# ---- Settings ---------------------------------------------------------------
+thr_first  <- 99
+thr_50     <- 50
+thr_90     <- 10
+thr_last   <- 0.05
+persist    <- FALSE
+min_valid  <- 0.9
+min_scenes <- 3
+min_fit    <- 5      # minimum scenes to attempt a curve fit (else linear fallback)
+
+df <- snow_timeseries_combined %>%
+  filter(doy < 280, !is.na(snow_cover_percent), !is.na(subsite)) %>%
+  group_by(subsite) %>%
+  filter(valid_pixel_count / max(valid_pixel_count) >= min_valid) %>%
+  ungroup()
+
+# ---- Bracket from observations (same as before) ------------------------------
+cross_date <- function(d, f, thr, persist = FALSE) {
+  n <- length(f)
+  above <- f >= thr
+  if (persist) {
+    i <- if (any(above)) max(which(above)) else 0
+  } else {
+    below <- which(!above)
+    i <- if (length(below)) min(below) - 1 else n
+  }
+  if (i == 0) return(c(doy = NA, lo = NA, hi = NA, flag = "before"))
+  if (i == n) return(c(doy = NA, lo = NA, hi = NA, flag = "after"))
+  est <- d[i] + (f[i] - thr) / (f[i] - f[i + 1]) * (d[i + 1] - d[i])
+  c(doy = est, lo = d[i], hi = d[i + 1], flag = "ok")
+}
+
+# ---- Logistic fit ------------------------------------------------------------
+fit_curve <- function(d, f) {
+  if (length(d) < min_fit) return(NULL)
+  U <- max(f)
+  if (U <= 0) return(NULL)
+  m0 <- suppressWarnings(approx(f, d, xout = U / 2, ties = mean)$y)
+  if (is.na(m0)) m0 <- median(d)
+  dat <- data.frame(d = d, f = f)
+  fit <- try(nls(f ~ U / (1 + exp(k * (d - m))), data = dat,
+                 start = list(m = m0, k = 0.1), algorithm = "port",
+                 lower = c(m = min(d), k = 0.001), upper = c(m = max(d), k = 5)),
+             silent = TRUE)
+  if (inherits(fit, "try-error")) return(NULL)
+  list(m = coef(fit)[["m"]], k = coef(fit)[["k"]], U = U)
+}
+
+# doy at which the fitted curve equals thr
+curve_date <- function(cf, thr) {
+  if (is.null(cf) || thr >= cf$U) return(NA_real_)
+  cf$m + log(cf$U / thr - 1) / cf$k
+}
+
+# ---- One event: observed bracket + curve estimate clamped inside it -----------
+event_est <- function(d, f, cf, thr, persist) {
+  b <- cross_date(d, f, thr, persist)
+  if (b[["flag"]] != "ok") return(b)
+  lo <- as.numeric(b[["lo"]]); hi <- as.numeric(b[["hi"]])
+  est <- curve_date(cf, thr)
+  est <- if (is.na(est)) as.numeric(b[["doy"]]) else min(max(est, lo), hi)  # fallback: linear
+  c(doy = est, lo = lo, hi = hi, flag = "ok")
+}
+
+year_events <- function(x) {
+  x <- x[order(x$doy), ]
+  d <- x$doy; f <- x$snow_cover_percent
+  cf <- fit_curve(d, f)
+  e1 <- event_est(d, f, cf, thr_first, FALSE)
+  e5 <- event_est(d, f, cf, thr_50, persist)
+  e9 <- event_est(d, f, cf, thr_90, persist)
+  e0 <- event_est(d, f, cf, thr_last, persist)
+  num <- function(e, nm) as.numeric(e[[nm]])
+  data.frame(
+    subsite = x$subsite[1], year = x$year[1], n_scenes = length(d), curve_fit = !is.null(cf),
+    first_melt_doy = num(e1, "doy"), first_melt_lo = num(e1, "lo"),
+    first_melt_hi = num(e1, "hi"), first_melt_flag = e1[["flag"]],
+    melt50_doy = num(e5, "doy"), melt50_lo = num(e5, "lo"),
+    melt50_hi = num(e5, "hi"), melt50_flag = e5[["flag"]],
+    melt90_doy = num(e9, "doy"), melt90_lo = num(e9, "lo"),
+    melt90_hi = num(e9, "hi"), melt90_flag = e9[["flag"]],
+    last_snow_doy = num(e0, "doy"), last_snow_lo = num(e0, "lo"),
+    last_snow_hi = num(e0, "hi"), last_snow_flag = e0[["flag"]],
+    row.names = NULL
+  )
+}
+
+groups <- split(df, list(df$subsite, df$year))
+groups <- groups[vapply(groups, nrow, integer(1)) >= min_scenes]
+events <- do.call(rbind, lapply(groups, year_events))
+rownames(events) <- NULL
+
+print(events)
+write.csv(events, "snow_events_curve.csv", row.names = FALSE)
+
+
+# Fix first melt based on imagery visible on copernicus browser (higher cloud cover so filtered out earlier)
+manual <- data.frame(subsite = c("QHI1", "QHI3"), year = 2021,
+                     lo = c(103, 104), hi = c(104, 108))
+
+for (i in seq_len(nrow(manual))) {
+  fix <- events$subsite == manual$subsite[i] & events$year == manual$year[i]
+  events$first_melt_lo[fix]   <- manual$lo[i]
+  events$first_melt_hi[fix]   <- manual$hi[i]
+  events$first_melt_doy[fix]  <- (manual$lo[i] + manual$hi[i]) / 2
+  events$first_melt_flag[fix] <- "manual"
+}
+
+# ---- Fitted curve per year ----------------------------------------------------
+curves <- bind_rows(lapply(split(df, list(df$subsite, df$year), drop = TRUE), function(x) {
+  x <- x[order(x$doy), ]
+  cf <- fit_curve(x$doy, x$snow_cover_percent)
+  if (is.null(cf)) return(NULL)
+  grid <- seq(min(x$doy), max(x$doy), length.out = 200)
+  data.frame(subsite = x$subsite[1], year = x$year[1], doy = grid,
+             fitted = cf$U / (1 + exp(cf$k * (grid - cf$m))))
+}))
+
+# ---- Events in long format (predicted date + bracket + threshold height) ------
+thr_tbl <- c(first_melt = thr_first, melt50 = thr_50, melt90 = thr_90, last_snow = thr_last)
+
+ev_long <- events %>%
+  select(subsite, year, matches("^(first_melt|melt50|melt90|last_snow)_(doy|lo|hi)$")) %>%
+  pivot_longer(-c(subsite, year), names_to = c("event", ".value"),
+               names_pattern = "^(.*)_(doy|lo|hi)$") %>%
+  mutate(thr   = thr_tbl[event],
+         event = factor(event, levels = names(thr_tbl),
+                        labels = c("First melt", "50% melted", "90% melted", "Last snow")))
+
+# ---- Plot ---------------------------------------------------------------------
+# grey points/dashes = observed scenes (dashed line = linear interpolation between them)
+# black line         = fitted logistic curve
+# coloured dot       = predicted event date; bar = bracket from observed scenes
+ggplot() +
+  geom_line(data = df, aes(doy, snow_cover_percent),
+            colour = "grey60", linetype = "dashed") +
+  geom_point(data = df, aes(doy, snow_cover_percent), colour = "grey30") +
+  geom_line(data = curves, aes(doy, fitted), linewidth = 0.8) +
+  geom_segment(data = ev_long,
+               aes(x = lo, xend = hi, y = thr, yend = thr, colour = event),
+               linewidth = 2, alpha = 0.5, na.rm = TRUE) +
+  geom_point(data = ev_long, aes(doy, thr, colour = event),
+             size = 2.5, na.rm = TRUE) +
+  facet_wrap(~year) +
+  labs(x = "Day of year", y = "Snow cover (%)", colour = NULL) +
+  theme_classic() +
+  facet_grid(subsite ~ year) +
+  theme(legend.position = "bottom") 
+
+
+# Plot: one line per event, bars show the bracket between bounding scenes
+ggplot(ev_long, aes(year, doy, colour = event, group = event)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0.2, alpha = 0.5, na.rm = TRUE) +
+  geom_line(na.rm = TRUE) +
+  geom_point(size = 2, na.rm = TRUE) +
+  scale_x_continuous(breaks = unique(ev_long$year)) +
+  labs(x = "Year", y = "Day of year", colour = NULL,
+       title = "Snow melt events by year") +
+  theme_classic() +
+  facet_wrap(~subsite) +
+  theme(legend.position = "bottom") 
+
+
+
+
+# Joining snowmelt data with Spring/Summer temperature averages. I expect that the shape of this curve is most influenced by the temperatures in this period because Spring/Summer encompasses April to July.
+events_temp <- ev_long %>%
+  left_join(spring_summer_temp_QHI_interpolated, by = c("year" = "WINTER_YEAR"))
+
+ggplot(events_temp, aes(x = mean_temperature, y = doy, colour = event)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, alpha = 0.4, na.rm = TRUE) +
+  geom_point(na.rm = TRUE) + 
+  stat_poly_eq(
+    formula = y ~ x,
+    aes(label = after_stat(
+      paste(rr.label, p.value.label, sep = "*`,`~")
+    )),
+    parse = TRUE
+  ) +
+  geom_smooth(method = "lm", na.rm = TRUE)
+
+events_temp <- events_temp %>% mutate(w = 1 / pmax(hi - lo, 1))
+
+ggplot(events_temp, aes(x = mean_temperature, y = doy, colour = event)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, alpha = 0.4, na.rm = TRUE) +
+  geom_point(na.rm = TRUE) +
+  geom_smooth(aes(weight = w), method = "lm", na.rm = TRUE) + 
+  stat_poly_eq(
+    formula = y ~ x,
+    aes(weight = w,
+        label = after_stat(
+          paste(rr.label, p.value.label, sep = "*`,`~")
+        )),
+    parse = TRUE
+  )
+
+
+
+
+# Test using winter temps only
+
+winter_temp <- seasonal_temp_QHI_interpolated %>%
+  filter(SEASON == "Winter")
+
+events_winter <- ev_long %>%
+  left_join(winter_temp, by = c("year" = "WINTER_YEAR")) %>%
+  filter(event %in% c("First melt", "50% melted"))
+
+### THIS IS A GOOD FIGURE --> probably not correct to use the three subsites to test though, not independent replicates --> should average
+ggplot(events_winter, aes(x = mean_temperature, y = doy, colour = event)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, alpha = 0.4, na.rm = TRUE) +
+  geom_point(na.rm = TRUE, aes(shape = subsite)) +
+  geom_smooth(method = "lm", na.rm = TRUE) +
+  labs(
+    x = "Mean Winter Temperature (°C)",
+    y = "Date of Year of Event",
+    colour = "Event"
+  ) + 
+  stat_poly_eq(
+    formula = y ~ x,
+    aes(label = after_stat(
+      paste(rr.label, p.value.label, sep = "*`,`~")
+    )),
+    parse = TRUE
+  ) +
+  theme_classic() +
+  facet_wrap(~subsite)
+
+
+
+
+# Duration between two events, with the shortest/longest possible duration from the brackets
+dur_fun <- function(ev, from, to, label) {
+  data.frame(
+    year     = ev$year,
+    type     = label,
+    duration = ev[[paste0(to, "_doy")]] - ev[[paste0(from, "_doy")]],
+    lo       = ev[[paste0(to, "_lo")]]  - ev[[paste0(from, "_hi")]],   # shortest possible
+    hi       = ev[[paste0(to, "_hi")]]  - ev[[paste0(from, "_lo")]]    # longest possible
+  )
+}
+
+dur <- bind_rows(
+  dur_fun(events, "first_melt", "last_snow", "First melt to last snow"),
+  dur_fun(events, "first_melt", "melt90",    "First melt to 90% melted"),
+  dur_fun(events, "melt50",     "melt90",    "50% to 90% melted")
+) %>%
+  left_join(yearly_temp_QHI_interpolated, by = c("year" = "WINTER_YEAR")) %>%
+  filter(!is.na(duration), !is.na(mean_temperature)) %>%
+  mutate(w = 1 / pmax(hi - lo, 1))      # down-weight years with wide brackets
+
+# ---- Plot ---------------------------------------------------------------------
+ggplot(dur, aes(mean_temperature, duration)) +
+  geom_errorbar(aes(ymin = lo, ymax = hi), width = 0, alpha = 0.4) +
+  geom_point() +
+  geom_smooth(aes(weight = w), method = "lm") +
+  facet_wrap(~type, scales = "free_y") + 
+  stat_poly_eq(
+    formula = y ~ x,
+    aes(weight = w,
+        label = after_stat(
+          paste(rr.label, p.value.label, sep = "*`,`~")
+        )),
+    parse = TRUE,
+    label.x = "right",
+    label.y = "top"
+  ) +
+  labs(x = "Yearly mean temperature (°C)", y = "Duration (days)") +
+  theme_classic()
+
+# ---- Slopes (weighted) --------------------------------------------------------
+dur %>%
+  group_by(type) %>%
+  group_modify(~ tidy(lm(duration ~ mean_temperature, data = .x, weights = w))) %>%
+  filter(term == "mean_temperature") %>%
+  select(type, estimate, std.error, p.value)
+
+
 
 
 
 # Mapping tests:
 
 library(terra)
-
-# ---- Settings ---------------------------------------------------------------
-ndsi_dir  <- "/Users/alexandrebeauchemin/SnowpatchHub/sentinel_imagery_QHI1_10_utm"            # folder with NDSI_YYYYMMDD.tif (single band)
-years     <- 2016:2026
-win_start <- "04-01"
-win_end   <- "08-30"
-ndsi_thr  <- 0.35               # test 0.3-0.4 for sensitivity
-require2  <- TRUE              # ignore isolated snow detections
-cell_m    <- 1000
-
-# ---- Per-pixel melt-out logic -------------------------------------------------
-# x: snow series (1/0/NA) in date order; doy: matching day-of-year
-# returns: melt_doy, bracket_days, persists, no_snow_seen, n_valid
-melt_fun <- function(x, doy, require2 = TRUE) {
-  ok <- !is.na(x)
-  n  <- sum(ok)
-  if (n < 2) return(c(NA, NA, NA, NA, n))
-  s <- x[ok]; d <- doy[ok]
-  
-  snow_idx <- which(s == 1)
-  if (length(snow_idx) == 0) return(c(NA, NA, 0, 1, n))   # never snow
-  
-  if (require2) {
-    confirmed <- snow_idx[vapply(snow_idx, function(i) {
-      (i > 1 && s[i - 1] == 1) || (i < length(s) && s[i + 1] == 1)
-    }, logical(1))]
-    if (length(confirmed) > 0) snow_idx <- confirmed
-  }
-  
-  last <- max(snow_idx)
-  if (last == length(s)) return(c(NA, NA, 1, 0, n))       # snow at last scene
-  
-  lo <- d[last]; hi <- d[last + 1]
-  c((lo + hi) / 2, hi - lo, 0, 0, n)
-}
-
-# ---- Process one year ---------------------------------------------------------
-process_year <- function(yr) {
-  files <- list.files(ndsi_dir, pattern = "^S2_L2A_\\d{4}-\\d{2}-\\d{2}\\.tif$", full.names = TRUE)
-  dates <- as.Date(sub("^S2_L2A_(\\d{4}-\\d{2}-\\d{2})\\.tif$", "\\1", basename(files)), "%Y-%m-%d")
-  keep  <- dates >= as.Date(paste0(yr, "-", win_start)) &
-    dates <= as.Date(paste0(yr, "-", win_end))
-  files <- files[keep]; dates <- dates[keep]
-  o <- order(dates); files <- files[o]; dates <- dates[o]
-  if (length(files) < 3) { warning("Too few scenes in ", yr); return(NULL) }
-  
-  ndsi <- rast(files)
-  snow <- ifel(ndsi > ndsi_thr, 1, 0)       # NA stays NA
-  doy  <- as.numeric(format(dates, "%j"))
-  
-  out <- app(snow, melt_fun, doy = doy, require2 = require2)
-  names(out) <- c("melt_doy", "bracket_days", "persists", "no_snow_seen", "n_valid")
-  out
-}
-
-res <- lapply(years, process_year)
-names(res) <- years
-res <- res[!vapply(res, is.null, logical(1))]
-
-test <- process_year(2026)
-writeRaster(test, "meltout_2026.tif", overwrite = TRUE)
-
-for (yr in names(res)) writeRaster(res[[yr]], sprintf("meltout_%s.tif", yr), overwrite = TRUE)
-
-# ---- Multi-year summaries -----------------------------------------------------
-max_bracket <- 14
-melt_stack <- rast(lapply(res, function(r) ifel(r$bracket_days <= max_bracket, r$melt_doy, NA)))
-names(melt_stack) <- names(res)
-
-melt_mean    <- mean(melt_stack, na.rm = TRUE)
-melt_sd      <- stdev(melt_stack, na.rm = TRUE)
-persist_freq <- mean(rast(lapply(res, function(r) r$persists)), na.rm = TRUE)
-
-summary_r <- c(melt_mean, melt_sd, persist_freq)
-names(summary_r) <- c("melt_mean", "melt_sd", "persist_freq")
-writeRaster(summary_r, "meltout_summary.tif", overwrite = TRUE)
 
