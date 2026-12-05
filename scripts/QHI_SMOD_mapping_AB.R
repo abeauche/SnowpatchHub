@@ -19,6 +19,7 @@
 
 #### SETUP ----
 
+# Load libraries
 library(tidyverse)
 library(CDSE)
 library(sf)
@@ -76,8 +77,7 @@ evalscript <- MakeEvalScript( # This function generates a JavaScript used for ca
   x = ndsi_index, 
   constellation = "sentinel-2"
 )
-evalscript_string <- paste(evalscript, collapse = "\n") # The script argument of the GetIMage() function requires a character string of length one. Alternatively, the previous output could
-# have been saved as a separate file and directly read into the function.
+evalscript_string <- paste(evalscript, collapse = "\n") # The script argument of the GetIMage() function requires a character string of length one. Alternatively, the previous output could have been saved as a separate file and directly read into the function.
 
 # Loop through each date and use GetImage() to download a cropped GeoTIFF
 for (d in as.character(dates)) {
