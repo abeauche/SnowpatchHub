@@ -25,6 +25,9 @@ library(sf)
 library(terra)
 library(rsi)
 
+# Set working directory
+setwd("/Users/alexandrebeauchemin/SnowpatchHub")
+
 
 #### PART 1: SENTINEL 2 DATA EXPORT (Shared with "SnowpatchAnalysis_AB.R" script) ----
 
@@ -37,7 +40,7 @@ token <- GetOAuthToken(
 )
 
 # Define AOI (Areas of Interest) using .geojson file exported from QGIS
-aoi <- st_read("/Users/alexandrebeauchemin/SnowpatchHub/outputs/QHI_no_lakes_AB.geojson") # Whole island polygon
+aoi <- st_read("outputs/QHI_no_lakes_AB.geojson") # Whole island polygon
 
 # Check CRS to make sure it is WGS 84 / UTM zone 7N (EPSG:32607)
 st_crs(aoi)
@@ -61,7 +64,7 @@ clean_scenes <- scenes %>%
     year = lubridate::year(as.Date(acquisitionDate)),
     month = lubridate::month(as.Date(acquisitionDate))
   ) %>% 
-  filter(month %in% c(3,4,5,6,7,8,9,10)) # We selected months from March to September based on the average snowfree period in the region. March 2016 did not have a scene with cloud cover <10
+  filter(month %in% 3:10) # We selected months from March to October based on the average snowfree period in the region. March 2016 did not have a scene with cloud cover <10
 dates <- as.Date(clean_scenes$acquisitionDate)
 
 # Obtain NDSI index from rsi package (Required for Sentinel Hub API)
@@ -80,7 +83,7 @@ evalscript_string <- paste(evalscript, collapse = "\n") # The script argument of
 for (d in as.character(dates)) {
   
   out_file <- file.path( # Assign path and determine naming structure for output files
-    "/Users/alexandrebeauchemin/SnowpatchHub/data/sentinel_imagery_QHI",
+    "data/sentinel_imagery_QHI",
     paste0("S2_L2A_", d, ".tif") # Label each output file as S2_L2A_yyyy-mm-dd.tif
   )
   
@@ -107,7 +110,7 @@ for (d in as.character(dates)) {
 
 # Create a list of all .tif files in the output folder
 files <- list.files(
-  "/Users/alexandrebeauchemin/SnowpatchHub/data/sentinel_imagery_QHI",
+  "data/sentinel_imagery_QHI",
   pattern = "\\.tif$",
   full.names = TRUE
 )
@@ -202,14 +205,14 @@ ggplot(snow_timeseries_filtered, aes(x = doy, y = snow_cover_percent, colour = a
 # Save file as csv, add site information
 snow_timeseries_filtered <- snow_timeseries_filtered %>%
   mutate(site = "QHI_whole_island")
-# write_csv(snow_timeseries_filtered, "/Users/alexandrebeauchemin/SnowpatchHub/outputs/snow_timeseries_QHI.csv")
+# write_csv(snow_timeseries_filtered, "outputs/snow_timeseries_QHI.csv")
 
 
 
 #### PART 3: RASTER ANALYSIS ----
 
 # Define function parameters 
-ndsi_dir <- "/Users/alexandrebeauchemin/SnowpatchHub/data/sentinel_imagery_QHI" # Folder with NDSI outputs from section 1
+ndsi_dir <- "data/sentinel_imagery_QHI" # Folder with NDSI outputs from section 1
 years <- 2016:2026
 win_start <- "03-01" # Define the start of the window of interest. Visual inspection of NDSI outputs showed that in isolated cases, SMOD could occur in March.
 win_end <- "08-30" # Define the end of the window of interest. I decided to crop summer to August 30 to prevent early autumn snowfall from impacting calculations of SMOD. 
@@ -269,7 +272,7 @@ process_year <- function(yr) {
 
 # Test function on a single year (2026), inspect output in QGIS
 test <- process_year(2026)
-# writeRaster(test, "/Users/alexandrebeauchemin/SnowpatchHub/outputs/meltout_QHI_2026.tif", overwrite = TRUE)
+# writeRaster(test, "outputs/meltout_QHI_2026.tif", overwrite = TRUE)
 
 # Apply function to all years in the dataset, naming outputs according to their year
 res <- lapply(years, process_year) # Apply sequentially for all years 2016:2026
@@ -277,7 +280,7 @@ names(res) <- years
 res <- res[!vapply(res, is.null, logical(1))] # Remove any year where process_year() returned NULL
 
 # Save raster output for each successful year
-# for (yr in names(res)) writeRaster(res[[yr]], sprintf("/Users/alexandrebeauchemin/SnowpatchHub/outputs/meltout_QHI_%s.tif", yr), overwrite = TRUE)
+# for (yr in names(res)) writeRaster(res[[yr]], sprintf("outputs/meltout_QHI_%s.tif", yr), overwrite = TRUE)
 
 
 ## Summarize outputs across all successful years
@@ -295,5 +298,5 @@ persist_freq <- mean(rast(lapply(res, function(r) r$persists)), na.rm = TRUE) # 
 # Combine and export
 summary_r <- c(melt_mean, melt_sd, persist_freq)
 names(summary_r) <- c("melt_mean", "melt_sd", "persist_freq")
-# writeRaster(summary_r, "/Users/alexandrebeauchemin/SnowpatchHub/outputs/meltout_summary_QHI.tif", overwrite = TRUE)
+# writeRaster(summary_r, "outputs/meltout_summary_QHI.tif", overwrite = TRUE)
 
