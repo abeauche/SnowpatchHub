@@ -20,7 +20,6 @@
 # RStudio files
 .Rproj.user/
 .Rproj.user
-TundraBUZZ.Rproj
 .Rproj
 .Rproj~
 
@@ -92,22 +91,8 @@ packrat/lib*/
 # Ignore various obsolete raw data files
 **/data/raw/obsolete/
 
-# It is important that we are ignoring Shape Files, Audio Files
-
-# Ignore All Files on HardDrive
-D:/*
-/Volumes/TundraBUZZ/
-
-# Ignore the scrap outputs
-**/scrap/
-
-# Ignore Spectrogram Outputs
-outputs/spectrograms/*
-
-# Ignore scrapwork outputs
-outputs/scrap/*
-
 # Ignore obsolete folder
 obsolete/*
+
 # Ignore hypothesis outputs
 outputs/hypothesis/*
