@@ -107,5 +107,7 @@ outputs/spectrograms/*
 # Ignore scrapwork outputs
 outputs/scrap/*
 
+# Ignore obsolete folder
+obsolete/*
 # Ignore hypothesis outputs
 outputs/hypothesis/*
