@@ -2,6 +2,12 @@
 # Script Name: NDVI_snowpatch_SSDO.R
 # Course: FRST_V 538 2026W T1
 # Author: Samantha Solis de Ovando
+# Description: This script is used to conduct a spatial correlation analysis, and 
+# is used to clean data and calculate mean values per distance band, and visualize 
+# NDVI by distance bands, as well as NDVI by snowpatch size. This script is also 
+# used for a linear mixed-effects model, using distance buffer, snowpatch area, 
+# and distance x year as fixed effects, and snowpatch identity as the random effect, 
+# visualize model predictions, and conduct Type III anova and post-hoc tests.
 # Dependencies: 2023_new_10mNDVI.csv, 2026_bufferring_NDVI.csv. Packages: tidyverse, lmerTest, emmeans, patchwork
 # ====================================================
 
